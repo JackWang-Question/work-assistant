@@ -1,0 +1,40 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_outer_classname = "HelloProto";
+
+package demo;
+
+// 定义服务接口
+service HelloService {
+  // 一元RPC调用（简单请求-响应）
+  rpc SayHello (HelloRequest) returns (HelloResponse) {}
+
+  // 另一个一元调用示例
+  rpc AddNumbers (AddRequest) returns (AddResponse) {}
+}
+
+// 请求消息
+message HelloRequest {
+  string name = 1;
+  int32 age = 2;
+}
+
+// 响应消息
+message HelloResponse {
+  string greeting = 1;
+  int32 status = 2;
+  string timestamp = 3;
+}
+
+// 加法请求
+message AddRequest {
+  int32 num1 = 1;
+  int32 num2 = 2;
+}
+
+// 加法响应
+message AddResponse {
+  int32 result = 1;
+  string message = 2;
+}

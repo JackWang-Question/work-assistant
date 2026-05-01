@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+option java_multiple_files = true;
+option java_outer_classname = "GreetingProto";
+
+// ============ 服务定义 ============
+service GreetingService {
+  // 一元 RPC：一个请求，一个响应
+  rpc SayHello (HelloRequest) returns (HelloResponse);
+
+  rpc GetUserInfo (UserRequest) returns (UserResponse);
+
+  rpc Calculate (CalculateRequest) returns (CalculateResponse);
+}
+
+// ============ 消息类型定义 ============
+
+// 简单问候请求
+message HelloRequest {
+  string name = 1;
+}
+
+// 简单问候响应
+message HelloResponse {
+  string greeting = 1;
+  string timestamp = 2;
+}
+
+// 用户信息请求
+message UserRequest {
+  string user_id = 1;
+}
+
+// 用户信息响应
+message UserResponse {
+  string user_id = 1;
+  string username = 2;
+  string email = 3;
+  int32 age = 4;
+  UserStatus status = 5;
+
+  enum UserStatus {
+    ACTIVE = 0;
+    INACTIVE = 1;
+    SUSPENDED = 2;
+  }
+}
+
+// 计算请求
+message CalculateRequest {
+  double num1 = 1;
+  double num2 = 2;
+  Operation operation = 3;
+
+  enum Operation {
+    ADD = 0;
+    SUBTRACT = 1;
+    MULTIPLY = 2;
+    DIVIDE = 3;
+  }
+}
+
+// 计算响应
+message CalculateResponse {
+  double result = 1;
+  string message = 2;
+  bool success = 3;
+}
