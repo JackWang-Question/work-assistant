@@ -698,6 +698,97 @@ async def evaluate_answer_quality(
         return create_response("error", f"答案质量评估失败: {str(e)}")
 
 
+# =================== RAGAS 评估 API ===================
+
+@router.post("/evaluation/ragas/run")
+async def run_ragas_evaluation(request: Request):
+    """
+    触发 RAGAS 评估
+
+    接收评估数据列表，运行 RAGAS 评估并存储结果。
+
+    请求体 JSON 格式：
+        {
+            "data": [
+                {
+                    "question": "用户问题",
+                    "answer": "系统答案",
+                    "contexts": ["上下文1", "上下文2"],
+                    "reference": "标准答案（可选）",
+                    "reference_contexts": ["标准上下文（可选）"]
+                }
+            ],
+            "metrics": ["faithfulness", "answer_relevancy"]  // 可选，默认4个核心指标
+        }
+    """
+    try:
+        body = await request.json()
+        data = body.get("data", [])
+        metrics = body.get("metrics", None)
+
+        if not data:
+            return create_response("error", "评估数据不能为空")
+
+        from backend.evaluation.ragas_evaluator import RagasEvaluator
+
+        evaluator = RagasEvaluator(metrics=metrics)
+        result = evaluator.evaluate_dataset(data)
+
+        # 存入 OfflineEvaluator
+        evaluation_id = offline_evaluator.create_evaluation(
+            evaluation_type="ragas",
+            metadata={"metrics": evaluator.metrics}
+        )
+
+        for item in data:
+            idx = str(data.index(item))
+            sample_scores = result.get("per_sample", {}).get(idx, {})
+
+            offline_evaluator.add_ragas_sample(
+                evaluation_id=evaluation_id,
+                question=item.get("question", ""),
+                expected_answer=item.get("reference", ""),
+                actual_answer=item.get("answer", ""),
+                faithfulness_score=sample_scores.get("faithfulness", 0.0),
+                answer_relevancy_score=sample_scores.get("answer_relevancy", 0.0),
+                context_precision_score=sample_scores.get("context_precision", 0.0),
+                context_recall_score=sample_scores.get("context_recall", 0.0),
+                contexts=json.dumps(item.get("contexts", []), ensure_ascii=False),
+            )
+
+        for metric_name, value in result.get("scores", {}).items():
+            offline_evaluator.add_metric(evaluation_id, f"ragas_{metric_name}", value)
+
+        offline_evaluator.complete_evaluation(evaluation_id, result)
+
+        return create_response("success", "RAGAS 评估完成", {
+            "evaluation_id": evaluation_id,
+            "scores": result.get("scores", {}),
+            "per_sample": result.get("per_sample", {}),
+        })
+    except Exception as e:
+        logger.error(f"RAGAS 评估失败: {e}")
+        return create_response("error", f"RAGAS 评估失败: {str(e)}")
+
+
+@router.get("/evaluation/ragas/results/{evaluation_id}")
+async def get_ragas_results(evaluation_id: str):
+    """
+    获取 RAGAS 评估结果
+
+    从 OfflineEvaluator 中查询 RAGAS 评估任务的结果。
+    """
+    try:
+        results = offline_evaluator.get_evaluation_results(evaluation_id)
+        if results is None:
+            raise HTTPException(status_code=404, detail="评估任务未找到")
+        return create_response("success", "RAGAS 评估结果获取成功", results)
+    except HTTPException:
+        raise
+    except Exception as e:
+        return create_response("error", f"获取 RAGAS 评估结果失败: {str(e)}")
+
+
 # =================== 缓存管理 API ===================
 
 @router.get("/cache/stats")

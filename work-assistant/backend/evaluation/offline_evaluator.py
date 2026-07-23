@@ -123,9 +123,28 @@ class OfflineEvaluator:
                                                                          actual_answer TEXT,
                                                                          relevance_score FLOAT,
                                                                          accuracy_score FLOAT,
+                                                                         faithfulness_score FLOAT,
+                                                                         answer_relevancy_score FLOAT,
+                                                                         context_precision_score FLOAT,
+                                                                         context_recall_score FLOAT,
+                                                                         contexts TEXT,
                                                                          timestamp TEXT
                        )
                        ''')
+
+        # 兼容旧数据库：逐列添加新字段（忽略已存在列的错误）
+        new_columns = [
+            ("faithfulness_score", "FLOAT"),
+            ("answer_relevancy_score", "FLOAT"),
+            ("context_precision_score", "FLOAT"),
+            ("context_recall_score", "FLOAT"),
+            ("contexts", "TEXT"),
+        ]
+        for col_name, col_type in new_columns:
+            try:
+                cursor.execute(f'ALTER TABLE evaluation_samples ADD COLUMN {col_name} {col_type}')
+            except sqlite3.OperationalError:
+                pass  # 列已存在
 
         # 创建评估指标表（汇总指标表，如平均分、P@K 等）
         cursor.execute('''
@@ -184,35 +203,45 @@ class OfflineEvaluator:
 
     def add_sample(self, evaluation_id: str, question: str, expected_answer: str,
                    actual_answer: str, relevance_score: float = 0.0, accuracy_score: float = 0.0):
-        """
-        添加评估样本
+        """添加评估样本（旧接口，委托给 add_ragas_sample）"""
+        self.add_ragas_sample(
+            evaluation_id=evaluation_id, question=question,
+            expected_answer=expected_answer, actual_answer=actual_answer,
+            relevance_score=relevance_score, accuracy_score=accuracy_score,
+        )
 
-        将单个测试问题的问答对及其评分记录到 evaluation_samples 表中。
-        通常在运行测试集的循环中调用此方法。
-
-        参数：
-            evaluation_id (str): 所属评估任务的 ID。
-            question (str): 测试问题。
-            expected_answer (str): 期望的标准答案。
-            actual_answer (str): 系统实际生成的答案。
-            relevance_score (float): 该样本的相关性评分（默认 0.0）。
-            accuracy_score (float): 该样本的准确性评分（默认 0.0）。
-        """
+    def add_ragas_sample(
+        self,
+        evaluation_id: str,
+        question: str,
+        expected_answer: str,
+        actual_answer: str,
+        relevance_score: float = 0.0,
+        accuracy_score: float = 0.0,
+        faithfulness_score: float = 0.0,
+        answer_relevancy_score: float = 0.0,
+        context_precision_score: float = 0.0,
+        context_recall_score: float = 0.0,
+        contexts: str = "",
+    ):
+        """添加评估样本（含 RAGAS 语义评估指标）"""
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
 
         cursor.execute('''
                        INSERT INTO evaluation_samples
-                       (evaluation_id, question, expected_answer, actual_answer, relevance_score, accuracy_score, timestamp)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)
+                       (evaluation_id, question, expected_answer, actual_answer,
+                        relevance_score, accuracy_score,
+                        faithfulness_score, answer_relevancy_score,
+                        context_precision_score, context_recall_score,
+                        contexts, timestamp)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                        ''', (
-                           evaluation_id,
-                           question,
-                           expected_answer,
-                           actual_answer,
-                           relevance_score,
-                           accuracy_score,
-                           datetime.utcnow().isoformat()
+                           evaluation_id, question, expected_answer, actual_answer,
+                           relevance_score, accuracy_score,
+                           faithfulness_score, answer_relevancy_score,
+                           context_precision_score, context_recall_score,
+                           contexts, datetime.utcnow().isoformat()
                        ))
 
         conn.commit()
@@ -280,23 +309,13 @@ class OfflineEvaluator:
         获取评估结果
 
         根据评估任务 ID 查询并组装完整的评估数据，包括任务元信息、所有样本和所有指标。
+        样本数据包含规则评估指标和 RAGAS 语义评估指标。
 
         参数：
             evaluation_id (str): 评估任务 ID。
 
         返回：
-            Dict[str, Any] 或 None: 如果找到任务，返回包含以下结构的字典：
-                {
-                    "evaluation_id": str,
-                    "evaluation_type": str,
-                    "start_time": str,
-                    "end_time": str,
-                    "status": str,
-                    "results": dict or None,
-                    "samples": List[dict],
-                    "metrics": List[dict]
-                }
-                如果未找到对应任务，返回 None。
+            Dict[str, Any] 或 None
         """
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
@@ -309,8 +328,15 @@ class OfflineEvaluator:
             conn.close()
             return None
 
-        # 2. 获取该任务下的所有样本
-        cursor.execute('SELECT * FROM evaluation_samples WHERE evaluation_id = ?', (evaluation_id,))
+        # 2. 获取该任务下的所有样本（明确指定列名）
+        cursor.execute('''
+                       SELECT id, evaluation_id, question, expected_answer, actual_answer,
+                              relevance_score, accuracy_score,
+                              faithfulness_score, answer_relevancy_score,
+                              context_precision_score, context_recall_score,
+                              contexts, timestamp
+                       FROM evaluation_samples WHERE evaluation_id = ?
+                       ''', (evaluation_id,))
         samples = cursor.fetchall()
 
         # 3. 获取该任务下的所有指标
@@ -321,17 +347,17 @@ class OfflineEvaluator:
 
         # 4. 构造返回字典
         results = {
-            "evaluation_id": eval_row[1],      # 对应 evaluation_id 字段
-            "evaluation_type": eval_row[2],     # evaluation_type
-            "start_time": eval_row[3],          # start_time
-            "end_time": eval_row[4],            # end_time
-            "status": eval_row[5],              # status
-            "results": json.loads(eval_row[6]) if eval_row[6] else None,  # results JSON
+            "evaluation_id": eval_row[1],
+            "evaluation_type": eval_row[2],
+            "start_time": eval_row[3],
+            "end_time": eval_row[4],
+            "status": eval_row[5],
+            "results": json.loads(eval_row[6]) if eval_row[6] else None,
             "samples": [],
             "metrics": []
         }
 
-        # 5. 组装样本数据
+        # 5. 组装样本数据（含 RAGAS 指标）
         for sample in samples:
             results["samples"].append({
                 "id": sample[0],
@@ -340,7 +366,12 @@ class OfflineEvaluator:
                 "actual_answer": sample[4],
                 "relevance_score": sample[5],
                 "accuracy_score": sample[6],
-                "timestamp": sample[7]
+                "faithfulness_score": sample[7],
+                "answer_relevancy_score": sample[8],
+                "context_precision_score": sample[9],
+                "context_recall_score": sample[10],
+                "contexts": sample[11],
+                "timestamp": sample[12]
             })
 
         # 6. 组装指标数据

@@ -51,6 +51,7 @@ CHROMA_DB_PATH = DB_DIR / "chroma_db"
 BM25_INDEX_PATH = DB_DIR / "bm25_index.pkl"
 METRICS_DB_PATH = DB_DIR / "metrics.db"
 EVALUATION_DB_PATH = DB_DIR / "evaluation.db"
+EVAL_DATASET_PATH = PROJECT_ROOT / "data" / "eval_dataset.json"
 DOCUMENT_CACHE_PATH = DB_DIR / "cache" / "documents"
 
 # 其他目录
