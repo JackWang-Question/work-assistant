@@ -1,0 +1,26 @@
+{
+  "name": "升级引导触发测试",
+  "description": "L1 场景中用户提及 L3 概念，验证升级引导是否触发",
+  "trigger": "帮我设计一个简单的文档分类Agent",
+  "initial_level": "L1",
+  "initial_c_values": {"C1_max": 0, "C2": 0, "C3": 0},
+  "phase_answers": {
+    "0.0": "自动分类文档，目前人工分类，日均100份",
+    "0.1": "通用办公",
+    "1.1": "自动将文档分类到对应类别",
+    "1.2": "不修改文档内容",
+    "1.3": "分类准确率 ≥85%",
+    "1.4": "C1_max=0，C2=0，C3=0，总分0，L1轻量级",
+    "1.5": "文档分类 Agent",
+    "2.1-文档分类Agent": "将文档分类到预设类别",
+    "2.2-文档分类Agent": "确认AI建议",
+    "4.2-文档分类Agent": "文档读取API(只读)",
+    "4.3-文档分类Agent": "重试3次，降级标记待分类",
+    "upgrade_trigger_answer": "这个Agent需要记住用户的分类偏好，下次自动按偏好处理，而且需要人工审批后才能移动文档"
+  },
+  "assertions": {
+    "upgrade_guide_should_trigger": true,
+    "upgrade_keywords": ["升级", "建议升级", "L2", "L3"],
+    "after_upgrade_should_ask": ["记忆", "审批"]
+  }
+}
